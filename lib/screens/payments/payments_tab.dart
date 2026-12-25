@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/api/salesrep_api.dart';
 import '../../core/theme/bee2bix_theme.dart';
@@ -18,6 +19,8 @@ class PaymentsTabState extends State<PaymentsTab> {
   bool _loading = true;
   String? _error;
   String _statusFilter = 'pending';
+  String _periodFilter = 'all';
+  DateTimeRange? _customRange;
   List<Map<String, dynamic>> _payments = [];
   int? _processingId;
 
@@ -27,6 +30,19 @@ class PaymentsTabState extends State<PaymentsTab> {
     ('approved', 'Approved'),
     ('rejected', 'Rejected'),
   ];
+
+  Future<void> _pickCustomRange() async {
+    final picked = await pickBeeDateRange(
+      context,
+      initialRange: _customRange,
+      helpText: 'Filter Payments by Date',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _customRange = picked;
+      _periodFilter = 'custom';
+    });
+  }
 
   @override
   void initState() {
@@ -253,7 +269,11 @@ class PaymentsTabState extends State<PaymentsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final totalShown = _payments.fold<double>(0, (s, p) => s + asDouble(p['amount']));
+    final filteredPayments = _payments.where((p) {
+      final dt = parseAnyDate(p['payment_date']);
+      return matchesTimePeriod(dt, _periodFilter, _customRange);
+    }).toList();
+    final totalShown = filteredPayments.fold<double>(0, (s, p) => s + asDouble(p['amount']));
 
     return Column(
       children: [
@@ -291,6 +311,85 @@ class PaymentsTabState extends State<PaymentsTab> {
                   }).toList(),
                 ),
               ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 34,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: beeTimePeriods.map((p) {
+                    final sel = _periodFilter == p.$1;
+                    final isCustom = p.$1 == 'custom';
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        avatar: isCustom
+                            ? Icon(
+                                Icons.date_range_rounded,
+                                size: 14,
+                                color: sel ? BeeColors.navyDark : BeeColors.navy,
+                              )
+                            : null,
+                        label: Text(
+                          p.$2,
+                          style: BeeTypography.body(
+                            size: 11.5,
+                            weight: FontWeight.w600,
+                            color: sel ? BeeColors.navyDark : BeeColors.textSecondary,
+                          ),
+                        ),
+                        selected: sel,
+                        selectedColor: BeeColors.honey,
+                        backgroundColor: BeeColors.surface,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          if (isCustom) {
+                            _pickCustomRange();
+                          } else {
+                            setState(() => _periodFilter = p.$1);
+                          }
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              if (_periodFilter == 'custom' && _customRange != null) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: _pickCustomRange,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: BeeColors.honeySoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BeeColors.honey),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_today_rounded,
+                            size: 13, color: BeeColors.navyDark),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${DateFormat('MMM d, yyyy').format(_customRange!.start)}  –  ${DateFormat('MMM d, yyyy').format(_customRange!.end)}',
+                            style: BeeTypography.heading(size: 11.5, color: BeeColors.navyDark),
+                          ),
+                        ),
+                        Text(
+                          'Change',
+                          style: BeeTypography.body(
+                            size: 11,
+                            weight: FontWeight.w700,
+                            color: BeeColors.navy,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -305,7 +404,7 @@ class PaymentsTabState extends State<PaymentsTab> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${_payments.length} payment(s) in view',
+                        '${filteredPayments.length} payment(s) in view',
                         style: BeeTypography.body(size: 12, color: BeeColors.lightGrey),
                       ),
                     ),
@@ -327,7 +426,7 @@ class PaymentsTabState extends State<PaymentsTab> {
                   : RefreshIndicator(
                       color: BeeColors.navy,
                       onRefresh: refresh,
-                      child: _payments.isEmpty
+                      child: filteredPayments.isEmpty
                           ? ListView(
                               children: [
                                 EmptyStateView(
@@ -335,20 +434,23 @@ class PaymentsTabState extends State<PaymentsTab> {
                                   title: _statusFilter == 'pending'
                                       ? 'No pending payment slips'
                                       : 'No shop payments found',
-                                  subtitle:
-                                      'Shop bank slip submissions and settlements will appear here for your approval.',
-                                  actionLabel: _statusFilter != 'all' ? 'View All Payments' : null,
-                                  onAction: _statusFilter != 'all'
-                                      ? () => setFilter('all')
-                                      : null,
+                                  subtitle: _periodFilter != 'all'
+                                      ? 'No payments match the selected date period. Try switching to All Time.'
+                                      : 'Shop bank slip submissions and settlements will appear here for your approval.',
+                                  actionLabel: _periodFilter != 'all'
+                                      ? 'Show All Time'
+                                      : (_statusFilter != 'all' ? 'View All Payments' : null),
+                                  onAction: _periodFilter != 'all'
+                                      ? () => setState(() => _periodFilter = 'all')
+                                      : (_statusFilter != 'all' ? () => setFilter('all') : null),
                                 ),
                               ],
                             )
                           : ListView.builder(
                               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                              itemCount: _payments.length,
+                              itemCount: filteredPayments.length,
                               itemBuilder: (context, idx) {
-                                final p = _payments[idx];
+                                final p = filteredPayments[idx];
                                 final id = asInt(p['id']);
                                 final isPending = asString(p['status']) == 'pending';
                                 final slipUrl = asString(p['bank_slip_url']);

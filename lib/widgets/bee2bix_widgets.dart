@@ -81,6 +81,7 @@ class KpiTile extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
+    this.secondaryLabel,
     this.subtitle,
     this.valueColor = BeeColors.navy,
     this.icon,
@@ -91,6 +92,7 @@ class KpiTile extends StatelessWidget {
 
   final String label;
   final String value;
+  final String? secondaryLabel;
   final String? subtitle;
   final Color valueColor;
   final IconData? icon;
@@ -134,31 +136,47 @@ class KpiTile extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: BeeTypography.heading(
-                size: 19,
-                weight: FontWeight.w800,
-                color: valueColor,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: BeeTypography.heading(
+                    size: 19,
+                    weight: FontWeight.w800,
+                    color: valueColor,
+                  ),
+                ),
               ),
-            ),
+              if (secondaryLabel != null && secondaryLabel!.isNotEmpty) ...[
+                const SizedBox(height: 1),
+                Text(
+                  secondaryLabel!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BeeTypography.body(
+                    size: 11,
+                    weight: FontWeight.w700,
+                    color: BeeColors.navy,
+                  ),
+                ),
+              ],
+            ],
           ),
-          if (subtitle != null && subtitle!.isNotEmpty) ...[
-            const SizedBox(height: 2),
+          if (subtitle != null && subtitle!.isNotEmpty)
             Text(
               subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: BeeTypography.body(
-                size: 11,
+                size: 10.5,
                 color: BeeColors.textSecondary,
               ),
             ),
-          ],
         ],
       ),
     );

@@ -121,3 +121,84 @@ String humanizeStatus(String status) {
   }
   return (orderNumber: null, otp: trimmed);
 }
+
+const List<(String, String)> beeTimePeriods = [
+  ('all', 'All Time'),
+  ('today', 'Today'),
+  ('week', 'Weekly'),
+  ('month', 'Monthly'),
+  ('year', 'Annually'),
+  ('custom', 'Custom'),
+];
+
+DateTime? parseAnyDate(dynamic raw) {
+  final s = asString(raw).trim();
+  if (s.isEmpty) return null;
+  final iso = DateTime.tryParse(s);
+  if (iso != null) return iso.toLocal();
+  try {
+    return DateFormat('MMM d, yyyy').parse(s);
+  } catch (_) {
+    return null;
+  }
+}
+
+bool matchesTimePeriod(DateTime? date, String period, DateTimeRange? customRange) {
+  if (period == 'all') return true;
+  if (date == null) return false;
+
+  final now = DateTime.now();
+  final d = DateTime(date.year, date.month, date.day);
+  final today = DateTime(now.year, now.month, now.day);
+
+  switch (period) {
+    case 'today':
+      return d == today;
+    case 'week':
+      final startOfWeek = today.subtract(Duration(days: today.weekday - 1));
+      return !d.isBefore(startOfWeek) && !d.isAfter(today);
+    case 'month':
+      return d.year == today.year && d.month == today.month;
+    case 'year':
+      return d.year == today.year;
+    case 'custom':
+      if (customRange == null) return true;
+      final start = DateTime(customRange.start.year, customRange.start.month, customRange.start.day);
+      final end = DateTime(customRange.end.year, customRange.end.month, customRange.end.day);
+      return !d.isBefore(start) && !d.isAfter(end);
+    default:
+      return true;
+  }
+}
+
+Future<DateTimeRange?> pickBeeDateRange(
+  BuildContext context, {
+  DateTimeRange? initialRange,
+  String helpText = 'Select Date Range',
+}) {
+  final now = DateTime.now();
+  final initial = initialRange ??
+      DateTimeRange(
+        start: now.subtract(const Duration(days: 29)),
+        end: now,
+      );
+  return showDateRangePicker(
+    context: context,
+    firstDate: DateTime(2024, 1, 1),
+    lastDate: now.add(const Duration(days: 1)),
+    initialDateRange: initial,
+    helpText: helpText,
+    builder: (ctx, child) => Theme(
+      data: Theme.of(ctx).copyWith(
+        colorScheme: const ColorScheme.light(
+          primary: BeeColors.navy,
+          onPrimary: Colors.white,
+          secondary: BeeColors.honey,
+          surface: BeeColors.white,
+          onSurface: BeeColors.navyDark,
+        ),
+      ),
+      child: child!,
+    ),
+  );
+}

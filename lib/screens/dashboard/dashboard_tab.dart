@@ -33,6 +33,7 @@ class DashboardTabState extends State<DashboardTab> {
   Map<String, dynamic> _dash = {};
   List<Map<String, dynamic>> _activeDeliveries = [];
   List<Map<String, dynamic>> _pendingPayments = [];
+  int _totalDeliveredCount = 0;
 
   @override
   void initState() {
@@ -52,12 +53,18 @@ class DashboardTabState extends State<DashboardTab> {
         SalesRepApi.instance.dashboard(),
         SalesRepApi.instance.orders(status: 'out_for_delivery'),
         SalesRepApi.instance.shopPayments(status: 'pending'),
+        SalesRepApi.instance.orders(status: 'delivered'),
       ]);
       if (!mounted) return;
+      final dashSummary = asMap(results[0]['summary']);
+      final deliveredOrders = asMapList(results[3]['orders']);
       setState(() {
         _dash = results[0];
         _activeDeliveries = asMapList(results[1]['orders']);
         _pendingPayments = asMapList(results[2]['payments']);
+        _totalDeliveredCount = dashSummary.containsKey('total_delivered')
+            ? asInt(dashSummary['total_delivered'])
+            : deliveredOrders.length;
         _loading = false;
         _error = null;
       });
@@ -220,7 +227,7 @@ class DashboardTabState extends State<DashboardTab> {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            childAspectRatio: 1.28,
+            childAspectRatio: 1.24,
             children: [
               KpiTile(
                 label: 'Out for Delivery',
@@ -235,6 +242,7 @@ class DashboardTabState extends State<DashboardTab> {
               KpiTile(
                 label: 'Delivered Today',
                 value: '$deliveredToday Done',
+                secondaryLabel: 'Total: $_totalDeliveredCount Deliveries',
                 subtitle: 'Verified handovers',
                 valueColor: BeeColors.emerald,
                 icon: Icons.check_circle_rounded,

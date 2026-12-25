@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/api/salesrep_api.dart';
 import '../../core/theme/bee2bix_theme.dart';
@@ -182,6 +183,8 @@ class DeliveriesTabState extends State<DeliveriesTab> {
   bool _loading = true;
   String? _error;
   String _statusFilter = 'out_for_delivery';
+  String _periodFilter = 'all';
+  DateTimeRange? _customRange;
   String _search = '';
   List<Map<String, dynamic>> _orders = [];
 
@@ -191,6 +194,19 @@ class DeliveriesTabState extends State<DeliveriesTab> {
     ('delivered', 'Delivered'),
     ('ready_for_delivery', 'Ready'),
   ];
+
+  Future<void> _pickCustomRange() async {
+    final picked = await pickBeeDateRange(
+      context,
+      initialRange: _customRange,
+      helpText: 'Filter Deliveries by Date',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _customRange = picked;
+      _periodFilter = 'custom';
+    });
+  }
 
   @override
   void initState() {
@@ -251,6 +267,14 @@ class DeliveriesTabState extends State<DeliveriesTab> {
   Widget build(BuildContext context) {
     final q = _search.trim().toLowerCase();
     final filtered = _orders.where((o) {
+      final orderDate = parseAnyDate(
+        asString(o['status']) == 'delivered' && asString(o['delivered_at']).isNotEmpty
+            ? o['delivered_at']
+            : o['created_at'],
+      );
+      if (!matchesTimePeriod(orderDate, _periodFilter, _customRange)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return asString(o['order_number']).toLowerCase().contains(q) ||
           asString(o['invoice_number']).toLowerCase().contains(q) ||
@@ -328,6 +352,85 @@ class DeliveriesTabState extends State<DeliveriesTab> {
                   }).toList(),
                 ),
               ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 34,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: beeTimePeriods.map((p) {
+                    final sel = _periodFilter == p.$1;
+                    final isCustom = p.$1 == 'custom';
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        avatar: isCustom
+                            ? Icon(
+                                Icons.date_range_rounded,
+                                size: 14,
+                                color: sel ? BeeColors.navyDark : BeeColors.navy,
+                              )
+                            : null,
+                        label: Text(
+                          p.$2,
+                          style: BeeTypography.body(
+                            size: 11.5,
+                            weight: FontWeight.w600,
+                            color: sel ? BeeColors.navyDark : BeeColors.textSecondary,
+                          ),
+                        ),
+                        selected: sel,
+                        selectedColor: BeeColors.honey,
+                        backgroundColor: BeeColors.surface,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          if (isCustom) {
+                            _pickCustomRange();
+                          } else {
+                            setState(() => _periodFilter = p.$1);
+                          }
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              if (_periodFilter == 'custom' && _customRange != null) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: _pickCustomRange,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: BeeColors.honeySoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BeeColors.honey),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_today_rounded,
+                            size: 13, color: BeeColors.navyDark),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${DateFormat('MMM d, yyyy').format(_customRange!.start)}  –  ${DateFormat('MMM d, yyyy').format(_customRange!.end)}',
+                            style: BeeTypography.heading(size: 11.5, color: BeeColors.navyDark),
+                          ),
+                        ),
+                        Text(
+                          'Change',
+                          style: BeeTypography.body(
+                            size: 11,
+                            weight: FontWeight.w700,
+                            color: BeeColors.navy,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
