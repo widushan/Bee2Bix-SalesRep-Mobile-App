@@ -7,7 +7,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Bee2bix Salesrep Mobile App</string>
+	<string>Bee2Bix SalesRep</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Bee2Bix SalesRep uses your camera to scan shop delivery verification QR codes and product barcodes.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

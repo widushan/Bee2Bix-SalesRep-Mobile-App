@@ -1,12 +1,16 @@
 {
-    "name": "bee2bix_salesrep_mobile_app",
-    "short_name": "bee2bix_salesrep_mobile_app",
-    "start_url": ".",
+    "id": "/",
+    "name": "Bee2Bix SalesRep",
+    "short_name": "Bee2Bix Rep",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "display_override": ["standalone", "minimal-ui"],
+    "background_color": "#142B3B",
+    "theme_color": "#142B3B",
+    "description": "Bee2Bix Sales Rep Portal — Assigned Deliveries, QR/OTP Verification, Shop Payment Approvals & Live Warehouse Stock.",
     "orientation": "portrait-primary",
+    "categories": ["business", "logistics", "productivity"],
     "prefer_related_applications": false,
     "icons": [
         {
