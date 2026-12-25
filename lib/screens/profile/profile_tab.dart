@@ -173,6 +173,14 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
                 child: Column(
                   children: [
+                    if (user?.salesRepIdNo != null && user!.salesRepIdNo!.trim().isNotEmpty) ...[
+                      _IdRow(
+                        icon: Icons.badge_outlined,
+                        label: 'ID No',
+                        value: user.salesRepIdNo!.trim(),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     _IdRow(icon: Icons.mail_outline_rounded, label: 'Email', value: user?.email ?? '-'),
                     const SizedBox(height: 6),
                     _IdRow(

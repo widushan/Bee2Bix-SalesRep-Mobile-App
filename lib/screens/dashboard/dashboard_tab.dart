@@ -18,7 +18,12 @@ class DashboardTab extends StatefulWidget {
   });
 
   final AuthController authController;
-  final void Function(int index, {String? deliveriesFilter, String? paymentsFilter}) onOpenTab;
+  final void Function(
+    int index, {
+    String? deliveriesFilter,
+    String? deliveriesPeriod,
+    String? paymentsFilter,
+  }) onOpenTab;
   final VoidCallback onScanDeliveryQr;
   final void Function(Map<String, dynamic> order) onViewInvoice;
   final VoidCallback onDataChanged;
@@ -248,7 +253,11 @@ class DashboardTabState extends State<DashboardTab> {
                 icon: Icons.check_circle_rounded,
                 iconBg: BeeColors.emeraldSoft,
                 iconColor: BeeColors.emerald,
-                onTap: () => widget.onOpenTab(1, deliveriesFilter: 'delivered'),
+                onTap: () => widget.onOpenTab(
+                  1,
+                  deliveriesFilter: 'delivered',
+                  deliveriesPeriod: 'today',
+                ),
               ),
               KpiTile(
                 label: 'Pending Slips',

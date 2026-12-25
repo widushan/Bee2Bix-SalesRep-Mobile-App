@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/salesrep_api.dart';
 import '../../core/theme/bee2bix_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/barcode_scanner_sheet.dart';
 import '../../widgets/bee2bix_widgets.dart';
+import '../payments/payments_tab.dart';
 
 /// Shared helper to confirm delivery for a specific assigned order via 6-digit OTP dialog.
 Future<bool> showDeliveryOtpDialog(
@@ -206,6 +208,7 @@ class DeliveriesTabState extends State<DeliveriesTab> {
       _customRange = picked;
       _periodFilter = 'custom';
     });
+    refresh();
   }
 
   @override
@@ -214,12 +217,13 @@ class DeliveriesTabState extends State<DeliveriesTab> {
     refresh();
   }
 
-  void setFilter(String status) {
-    if (_statusFilter == status) {
-      refresh();
-      return;
-    }
-    setState(() => _statusFilter = status);
+  void setFilter(String status, {String? period}) {
+    setState(() {
+      _statusFilter = status;
+      if (period != null) {
+        _periodFilter = period;
+      }
+    });
     refresh();
   }
 
@@ -231,7 +235,17 @@ class DeliveriesTabState extends State<DeliveriesTab> {
       });
     }
     try {
-      final res = await SalesRepApi.instance.orders(status: _statusFilter);
+      final fmt = DateFormat('yyyy-MM-dd');
+      final res = await SalesRepApi.instance.orders(
+        status: _statusFilter,
+        period: _periodFilter,
+        from: _periodFilter == 'custom' && _customRange != null
+            ? fmt.format(_customRange!.start)
+            : null,
+        to: _periodFilter == 'custom' && _customRange != null
+            ? fmt.format(_customRange!.end)
+            : null,
+      );
       if (!mounted) return;
       setState(() {
         _orders = asMapList(res['orders']);
@@ -244,6 +258,23 @@ class DeliveriesTabState extends State<DeliveriesTab> {
         _loading = false;
         _error = e.toString();
       });
+    }
+  }
+
+  Future<void> _collectPayment(Map<String, dynamic> order) async {
+    final method = asString(order['payment_method']) == 'cod' ? 'cash' : 'bank_transfer';
+    final ok = await showRecordShopPaymentModal(
+      context,
+      initialShopId: asInt(order['shop_id']),
+      initialShopName: asString(order['shop_name']),
+      initialOrderId: asInt(order['id']),
+      initialOrderNumber: asString(order['order_number']),
+      initialAmount: asDouble(order['total_amount']),
+      initialMethod: method,
+    );
+    if (ok) {
+      widget.onDataChanged();
+      refresh();
     }
   }
 
@@ -387,6 +418,7 @@ class DeliveriesTabState extends State<DeliveriesTab> {
                             _pickCustomRange();
                           } else {
                             setState(() => _periodFilter = p.$1);
+                            refresh();
                           }
                         },
                       ),
@@ -473,6 +505,7 @@ class DeliveriesTabState extends State<DeliveriesTab> {
                                     order: order,
                                     onScanQr: () => _confirmViaQr(order),
                                     onEnterOtp: () => _confirmViaOtp(order),
+                                    onCollectPayment: () => _collectPayment(order),
                                     onViewInvoice: () => widget.onViewInvoice(order),
                                   ),
                                 );
@@ -490,12 +523,14 @@ class _DeliveryOrderCard extends StatefulWidget {
     required this.order,
     required this.onScanQr,
     required this.onEnterOtp,
+    required this.onCollectPayment,
     required this.onViewInvoice,
   });
 
   final Map<String, dynamic> order;
   final VoidCallback onScanQr;
   final VoidCallback onEnterOtp;
+  final VoidCallback onCollectPayment;
   final VoidCallback onViewInvoice;
 
   @override
@@ -504,6 +539,35 @@ class _DeliveryOrderCard extends StatefulWidget {
 
 class _DeliveryOrderCardState extends State<_DeliveryOrderCard> {
   bool _expanded = false;
+
+  Future<void> _callShop(String phone) async {
+    final uri = Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'\s+'), ''));
+    try {
+      final launched = await launchUrl(uri);
+      if (!launched && mounted) {
+        await Clipboard.setData(ClipboardData(text: phone));
+        if (mounted) showBeeSnack(context, 'Copied shop phone: $phone');
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: phone));
+      if (mounted) showBeeSnack(context, 'Copied shop phone: $phone');
+    }
+  }
+
+  Future<void> _openMaps(String shopName, String location) async {
+    final query = Uri.encodeComponent('$shopName, $location');
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        await Clipboard.setData(ClipboardData(text: location));
+        if (mounted) showBeeSnack(context, 'Copied address: $location');
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: location));
+      if (mounted) showBeeSnack(context, 'Copied address: $location');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -574,44 +638,68 @@ class _DeliveryOrderCardState extends State<_DeliveryOrderCard> {
                   ],
                 ),
                 if (location.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.location_on_outlined,
-                          size: 15, color: BeeColors.textSecondary),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          location,
-                          style: BeeTypography.body(size: 12, color: BeeColors.textSecondary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (phone.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: phone));
-                      showBeeSnack(context, 'Copied shop phone: $phone');
-                    },
+                    onTap: () => _openMaps(asString(o['shop_name']), location),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.phone_outlined, size: 15, color: BeeColors.sky),
+                        const Icon(Icons.location_on_rounded, size: 15, color: BeeColors.rose),
                         const SizedBox(width: 6),
-                        Text(
-                          '$phone (tap to copy)',
-                          style: BeeTypography.body(
-                            size: 12,
-                            weight: FontWeight.w600,
-                            color: BeeColors.sky,
+                        Expanded(
+                          child: Text(
+                            location,
+                            style: BeeTypography.body(
+                              size: 12,
+                              color: BeeColors.navyLight,
+                              weight: FontWeight.w500,
+                            ),
                           ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Maps →',
+                          style: BeeTypography.heading(size: 10.5, color: BeeColors.sky),
                         ),
                       ],
                     ),
+                  ),
+                ],
+                if (phone.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => _callShop(phone),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.call_rounded, size: 15, color: BeeColors.emerald),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Call $phone',
+                                style: BeeTypography.body(
+                                  size: 12,
+                                  weight: FontWeight.w600,
+                                  color: BeeColors.emerald,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(text: phone));
+                          showBeeSnack(context, 'Copied shop phone: $phone');
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(Icons.copy_rounded, size: 14, color: BeeColors.textMuted),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ],
@@ -682,7 +770,7 @@ class _DeliveryOrderCardState extends State<_DeliveryOrderCard> {
           const SizedBox(height: 12),
 
           // Action Buttons
-          if (isOut)
+          if (isOut) ...[
             Row(
               children: [
                 Expanded(
@@ -727,8 +815,30 @@ class _DeliveryOrderCardState extends State<_DeliveryOrderCard> {
                   icon: const Icon(Icons.description_outlined, size: 20, color: BeeColors.navy),
                 ),
               ],
-            )
-          else
+            ),
+            if (asString(o['payment_status']) != 'paid') ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onCollectPayment,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BeeColors.navy,
+                    backgroundColor: BeeColors.honeySoft,
+                    side: const BorderSide(color: BeeColors.honey),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  icon: const Icon(Icons.payments_outlined, size: 16, color: BeeColors.navyDark),
+                  label: Text(
+                    asString(o['payment_method']) == 'cod'
+                        ? 'Collect COD Cash (${formatLkr(asDouble(o['total_amount']), compact: true)})'
+                        : 'Record Shop Payment',
+                    style: BeeTypography.heading(size: 12, color: BeeColors.navyDark),
+                  ),
+                ),
+              ),
+            ],
+          ] else
             Row(
               children: [
                 Expanded(
@@ -739,14 +849,31 @@ class _DeliveryOrderCardState extends State<_DeliveryOrderCard> {
                     style: BeeTypography.body(size: 11.5, color: BeeColors.textMuted),
                   ),
                 ),
+                if (asString(o['payment_status']) != 'paid' && status != 'cancelled') ...[
+                  OutlinedButton.icon(
+                    onPressed: widget.onCollectPayment,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: BeeColors.honeySoft,
+                      side: const BorderSide(color: BeeColors.honey),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      minimumSize: Size.zero,
+                    ),
+                    icon: const Icon(Icons.payments_outlined, size: 14, color: BeeColors.navyDark),
+                    label: Text(
+                      'Collect',
+                      style: BeeTypography.heading(size: 11.5, color: BeeColors.navyDark),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 OutlinedButton.icon(
                   onPressed: widget.onViewInvoice,
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                     minimumSize: Size.zero,
                   ),
                   icon: const Icon(Icons.description_outlined, size: 15),
-                  label: Text('Invoice PDF', style: BeeTypography.heading(size: 11.5)),
+                  label: Text('Invoice', style: BeeTypography.heading(size: 11.5)),
                 ),
               ],
             ),

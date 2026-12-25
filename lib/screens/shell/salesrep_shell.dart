@@ -35,6 +35,7 @@ class _SalesRepShellState extends State<SalesRepShell> {
 
   Timer? _pulseTimer;
   Set<int> _knownOutForDeliveryIds = {};
+  Set<int> _knownPendingPaymentIds = {};
   bool _pulseInitialized = false;
   int _outForDeliveryCount = 0;
   int _pendingPaymentsCount = 0;
@@ -57,19 +58,22 @@ class _SalesRepShellState extends State<SalesRepShell> {
     try {
       final results = await Future.wait([
         SalesRepApi.instance.orders(status: 'out_for_delivery'),
-        SalesRepApi.instance.dashboard(),
+        SalesRepApi.instance.shopPayments(status: 'pending'),
       ]);
       if (!mounted) return;
 
       final outOrders = asMapList(results[0]['orders']);
-      final currentIds = outOrders.map((o) => asInt(o['id'])).toSet();
-      final summary = asMap(results[1]['summary']);
+      final pendingPayments = asMapList(results[1]['payments']);
+      final currentOrderIds = outOrders.map((o) => asInt(o['id'])).toSet();
+      final currentPayIds = pendingPayments.map((p) => asInt(p['id'])).toSet();
 
       if (_pulseInitialized) {
-        final newIds = currentIds.difference(_knownOutForDeliveryIds);
-        if (newIds.isNotEmpty) {
+        final newOrderIds = currentOrderIds.difference(_knownOutForDeliveryIds);
+        final newPayIds = currentPayIds.difference(_knownPendingPaymentIds);
+
+        if (newOrderIds.isNotEmpty) {
           final latest = outOrders.firstWhere(
-            (o) => newIds.contains(asInt(o['id'])),
+            (o) => newOrderIds.contains(asInt(o['id'])),
             orElse: () => outOrders.first,
           );
           BeeAlertSound.playDispatchChime();
@@ -78,14 +82,26 @@ class _SalesRepShellState extends State<SalesRepShell> {
             'New delivery assigned: ${asString(latest['order_number'])} (${asString(latest['shop_name'])})',
           );
           _refreshAllTabs();
+        } else if (newPayIds.isNotEmpty) {
+          final latestPay = pendingPayments.firstWhere(
+            (p) => newPayIds.contains(asInt(p['id'])),
+            orElse: () => pendingPayments.first,
+          );
+          BeeAlertSound.playDispatchChime();
+          showBeeSnack(
+            context,
+            'New payment slip from ${asString(latestPay['shop_name'])} (${formatLkr(asDouble(latestPay['amount']), compact: true)})',
+          );
+          _refreshAllTabs();
         }
       }
 
       setState(() {
-        _knownOutForDeliveryIds = currentIds;
+        _knownOutForDeliveryIds = currentOrderIds;
+        _knownPendingPaymentIds = currentPayIds;
         _pulseInitialized = true;
         _outForDeliveryCount = outOrders.length;
-        _pendingPaymentsCount = asInt(summary['pending_payments']);
+        _pendingPaymentsCount = pendingPayments.length;
       });
     } catch (_) {}
   }
@@ -98,10 +114,18 @@ class _SalesRepShellState extends State<SalesRepShell> {
     _pollRoutePulse();
   }
 
-  void _openTab(int index, {String? deliveriesFilter, String? paymentsFilter}) {
+  void _openTab(
+    int index, {
+    String? deliveriesFilter,
+    String? deliveriesPeriod,
+    String? paymentsFilter,
+  }) {
     setState(() => _currentIndex = index);
     if (index == 1 && deliveriesFilter != null) {
-      _deliveriesKey.currentState?.setFilter(deliveriesFilter);
+      _deliveriesKey.currentState?.setFilter(
+        deliveriesFilter,
+        period: deliveriesPeriod ?? 'all',
+      );
     }
     if (index == 2 && paymentsFilter != null) {
       _paymentsKey.currentState?.setFilter(paymentsFilter);

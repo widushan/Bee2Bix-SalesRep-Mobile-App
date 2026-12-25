@@ -10,6 +10,8 @@
 	<string>Bee2Bix SalesRep</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Bee2Bix SalesRep uses your camera to scan shop delivery verification QR codes and product barcodes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Bee2Bix SalesRep accesses your photo library to attach bank slip photos when recording shop payments.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

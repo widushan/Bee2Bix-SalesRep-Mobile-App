@@ -16,6 +16,7 @@ class SalesRepUser {
     this.distributorId,
     this.distributorName,
     this.salesRepId,
+    this.salesRepIdNo,
   });
 
   final int id;
@@ -26,6 +27,7 @@ class SalesRepUser {
   final int? distributorId;
   final String? distributorName;
   final int? salesRepId;
+  final String? salesRepIdNo;
 
   String get displayDistributor =>
       (distributorName != null && distributorName!.trim().isNotEmpty)
@@ -42,6 +44,7 @@ class SalesRepUser {
       distributorId: json['distributor_id'] == null ? null : asInt(json['distributor_id']),
       distributorName: json['distributor_name']?.toString(),
       salesRepId: json['sales_rep_id'] == null ? null : asInt(json['sales_rep_id']),
+      salesRepIdNo: json['sales_rep_id_no']?.toString(),
     );
   }
 
@@ -54,6 +57,7 @@ class SalesRepUser {
         'distributor_id': distributorId,
         'distributor_name': distributorName,
         'sales_rep_id': salesRepId,
+        'sales_rep_id_no': salesRepIdNo,
       };
 }
 

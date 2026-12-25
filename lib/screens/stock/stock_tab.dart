@@ -68,6 +68,140 @@ class StockTabState extends State<StockTab> {
     setState(() {});
   }
 
+  void _openProductDetail(Map<String, dynamic> p) {
+    final imageUrl = asString(p['image_url']);
+    final qty = asDouble(p['stock_quantity']);
+    final reorder = asDouble(p['reorder_level']);
+    final isLow = asBool(p['is_low_stock']);
+    final isOut = qty <= 0;
+    final unitPrice = asDouble(p['wholesale_price']);
+    final discPct = asDouble(p['discount_percentage']);
+    final packType = asString(p['selling_packaging_type'], 'unit');
+    final itemsPerPack = asDouble(p['items_per_pack'], 1);
+    final packPrice = asDouble(p['pack_selling_price']);
+    final hasPack = packType != 'unit' && itemsPerPack > 1 && packPrice > 0;
+    final desc = asString(p['description']).trim();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BeeColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 26),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: BeeColors.border,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ProductThumb(imageUrl: imageUrl, size: 68),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(asString(p['name']), style: BeeTypography.heading(size: 17)),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            if (asString(p['brand']).isNotEmpty) asString(p['brand']),
+                            if (asString(p['category']).isNotEmpty) asString(p['category']),
+                            if (asString(p['size']).isNotEmpty) asString(p['size']),
+                          ].join(' • '),
+                          style: BeeTypography.body(size: 12, color: BeeColors.textSecondary),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isOut
+                                ? BeeColors.roseSoft
+                                : isLow
+                                    ? BeeColors.amberSoft
+                                    : BeeColors.emeraldSoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            isOut
+                                ? 'Out of Stock'
+                                : '${formatQty(qty)} in warehouse (Reorder at ${formatQty(reorder)})',
+                            style: BeeTypography.heading(
+                              size: 11.5,
+                              color: isOut
+                                  ? BeeColors.rose
+                                  : isLow
+                                      ? BeeColors.amber
+                                      : BeeColors.emerald,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: BeeColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: BeeColors.border),
+                ),
+                child: Column(
+                  children: [
+                    _DetailPair('Product Code', asString(p['product_code'], '—')),
+                    _DetailPair('Barcode', asString(p['barcode'], '—')),
+                    _DetailPair('Unit Wholesale Price', formatLkr(unitPrice)),
+                    if (discPct > 0) _DetailPair('Wholesale Discount', '${formatQty(discPct)}%'),
+                    if (hasPack)
+                      _DetailPair(
+                        '${humanizeStatus(packType)} Price (${formatQty(itemsPerPack)} units)',
+                        formatLkr(packPrice),
+                      ),
+                  ],
+                ),
+              ),
+              if (desc.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text('Description', style: BeeTypography.heading(size: 13.5)),
+                const SizedBox(height: 4),
+                Text(
+                  desc,
+                  style: BeeTypography.body(size: 12.5, color: BeeColors.textSecondary, height: 1.45),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = _searchCtrl.text.trim().toLowerCase();
@@ -212,12 +346,15 @@ class StockTabState extends State<StockTab> {
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: BeeCard(
                                     padding: const EdgeInsets.all(14),
+                                    onTap: () => _openProductDetail(p),
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Row(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
+                                            _ProductThumb(imageUrl: asString(p['image_url']), size: 48),
+                                            const SizedBox(width: 10),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,6 +502,73 @@ class StockTabState extends State<StockTab> {
                     ),
         ),
       ],
+    );
+  }
+}
+
+class _ProductThumb extends StatelessWidget {
+  const _ProductThumb({required this.imageUrl, required this.size});
+
+  final String imageUrl;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final clean = imageUrl.trim();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: BeeColors.surface,
+          border: Border.all(color: BeeColors.border),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: clean.isNotEmpty
+            ? Image.network(
+                clean,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Icon(
+                  Icons.inventory_2_outlined,
+                  color: BeeColors.navyLight,
+                  size: 22,
+                ),
+              )
+            : const Icon(
+                Icons.inventory_2_outlined,
+                color: BeeColors.navyLight,
+                size: 22,
+              ),
+      ),
+    );
+  }
+}
+
+class _DetailPair extends StatelessWidget {
+  const _DetailPair(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: BeeTypography.body(size: 12, color: BeeColors.textSecondary),
+            ),
+          ),
+          Text(
+            value,
+            style: BeeTypography.heading(size: 12.5, color: BeeColors.navy),
+          ),
+        ],
+      ),
     );
   }
 }

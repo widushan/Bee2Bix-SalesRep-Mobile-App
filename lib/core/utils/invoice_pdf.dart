@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -31,12 +32,33 @@ class SalesRepInvoicePdf {
     }
   }
 
+  static Future<pw.MemoryImage?> _tryFetchLogo(String url) async {
+    final clean = url.trim();
+    if (clean.isEmpty || clean.toLowerCase().endsWith('.svg')) return null;
+    try {
+      final resp = await http.get(Uri.parse(clean)).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200 && resp.bodyBytes.length > 64) {
+        return pw.MemoryImage(resp.bodyBytes);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<Uint8List> buildDeliveryInvoicePdf(
     Map<String, dynamic> order, {
     required String distributorName,
     String? salesRepName,
   }) async {
     await _ensureAssets();
+
+    final distName = asString(order['distributor_name']).isNotEmpty
+        ? asString(order['distributor_name'])
+        : distributorName;
+    final distIndustry = asString(order['distributor_industry']);
+    final distAddress = asString(order['distributor_address']);
+    final distPhone = asString(order['distributor_phone']);
+    final distEmail = asString(order['distributor_email']);
+    final distLogo = await _tryFetchLogo(asString(order['distributor_logo']));
 
     final doc = pw.Document();
     final items = asMapList(order['items']);
@@ -45,11 +67,26 @@ class SalesRepInvoicePdf {
         : asString(order['order_number'], 'INVOICE');
     final orderNo = asString(order['order_number']);
     final shopName = asString(order['shop_name'], 'Retail Shop');
+    final shopOwner = asString(order['shop_owner_name']);
     final shopPhone = asString(order['shop_contact']);
+    final shopEmail = asString(order['shop_email']);
     final shopLocation = asString(order['shop_location']);
+    final repName = asString(order['sales_rep_name']).isNotEmpty
+        ? asString(order['sales_rep_name'])
+        : (salesRepName ?? '');
     final paymentStatus = asString(order['payment_status'], 'unpaid').toLowerCase();
     final isPaid = paymentStatus == 'paid';
     final totalUnits = items.fold<double>(0, (s, i) => s + asDouble(i['quantity']));
+
+    final distContactLine = [
+      if (distPhone.isNotEmpty) 'Tel: $distPhone',
+      if (distEmail.isNotEmpty) distEmail,
+    ].join(' • ');
+
+    final shopContactLine = [
+      if (shopPhone.isNotEmpty) 'Tel: $shopPhone',
+      if (shopEmail.isNotEmpty) shopEmail,
+    ].join(' • ');
 
     doc.addPage(
       pw.MultiPage(
@@ -87,34 +124,62 @@ class SalesRepInvoicePdf {
           pw.Container(height: 2.5, color: _honey),
           pw.SizedBox(height: 16),
 
-          // Header Row
+          // Header Row (Web-matching Distributor Logo + Details + Invoice Meta + Barcode)
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
               pw.Expanded(
-                child: pw.Column(
+                child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
-                      distributorName,
-                      style: pw.TextStyle(font: _headingBold, fontSize: 19, color: _navy),
-                    ),
-                    pw.SizedBox(height: 3),
-                    pw.Text(
-                      'Bee2Bix Verified Wholesale Distributor',
-                      style: pw.TextStyle(fontSize: 9.5, color: _amber, fontWeight: pw.FontWeight.bold),
-                    ),
-                    if ((salesRepName ?? '').isNotEmpty) ...[
-                      pw.SizedBox(height: 3),
-                      pw.Text(
-                        'Assigned Sales Rep: $salesRepName',
-                        style: pw.TextStyle(fontSize: 9, color: _muted),
+                    if (distLogo != null) ...[
+                      pw.Container(
+                        width: 48,
+                        height: 48,
+                        padding: const pw.EdgeInsets.all(4),
+                        decoration: pw.BoxDecoration(
+                          border: pw.Border.all(color: _border),
+                          borderRadius: pw.BorderRadius.circular(8),
+                        ),
+                        child: pw.Image(distLogo, fit: pw.BoxFit.contain),
                       ),
+                      pw.SizedBox(width: 10),
                     ],
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(
+                            distName,
+                            style: pw.TextStyle(font: _headingBold, fontSize: 18, color: _navy),
+                          ),
+                          pw.SizedBox(height: 2),
+                          pw.Text(
+                            distIndustry.isNotEmpty
+                                ? distIndustry
+                                : 'Bee2Bix Verified Wholesale Distributor',
+                            style: pw.TextStyle(
+                              fontSize: 9.2,
+                              color: _amber,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                          if (distAddress.isNotEmpty) ...[
+                            pw.SizedBox(height: 2),
+                            pw.Text(distAddress, style: pw.TextStyle(fontSize: 8.5, color: _muted)),
+                          ],
+                          if (distContactLine.isNotEmpty) ...[
+                            pw.SizedBox(height: 1.5),
+                            pw.Text(distContactLine, style: pw.TextStyle(fontSize: 8.5, color: _muted)),
+                          ],
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
+              pw.SizedBox(width: 12),
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
@@ -178,10 +243,12 @@ class SalesRepInvoicePdf {
                         shopName,
                         style: pw.TextStyle(font: _headingBold, fontSize: 12.5, color: _navy),
                       ),
+                      if (shopOwner.isNotEmpty)
+                        pw.Text('Owner: $shopOwner', style: const pw.TextStyle(fontSize: 9)),
                       if (shopLocation.isNotEmpty)
                         pw.Text(shopLocation, style: pw.TextStyle(fontSize: 9, color: _muted)),
-                      if (shopPhone.isNotEmpty)
-                        pw.Text('Tel: $shopPhone', style: pw.TextStyle(fontSize: 9, color: _muted)),
+                      if (shopContactLine.isNotEmpty)
+                        pw.Text(shopContactLine, style: pw.TextStyle(fontSize: 9, color: _muted)),
                     ],
                   ),
                 ),
@@ -220,6 +287,13 @@ class SalesRepInvoicePdf {
                           ),
                         ],
                       ),
+                      if (repName.isNotEmpty) ...[
+                        pw.SizedBox(height: 3),
+                        pw.Text(
+                          'Sales Rep / Driver: $repName',
+                          style: const pw.TextStyle(fontSize: 9.5),
+                        ),
+                      ],
                       pw.SizedBox(height: 3),
                       pw.Text(
                         'Order Status: ${humanizeStatus(asString(order['status']))}',
@@ -263,10 +337,32 @@ class SalesRepInvoicePdf {
               ...items.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
                 final it = entry.value;
+                final subMeta = [
+                  if (asString(it['size']).isNotEmpty) 'Size: ${asString(it['size'])}',
+                  if (asString(it['product_code']).isNotEmpty) 'Code: ${asString(it['product_code'])}',
+                  if (asString(it['barcode']).isNotEmpty) 'Barcode: ${asString(it['barcode'])}',
+                ].join(' | ');
+
                 return pw.TableRow(
                   children: [
                     _td('$idx', align: pw.TextAlign.left),
-                    _td(asString(it['product_name']), align: pw.TextAlign.left, bold: true),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(
+                            asString(it['product_name']),
+                            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+                          ),
+                          if (subMeta.isNotEmpty)
+                            pw.Text(
+                              subMeta,
+                              style: pw.TextStyle(fontSize: 7.5, color: _muted),
+                            ),
+                        ],
+                      ),
+                    ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
                       child: pw.Center(

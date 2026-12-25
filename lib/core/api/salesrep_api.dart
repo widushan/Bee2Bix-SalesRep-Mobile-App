@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:http/http.dart' as http;
@@ -175,6 +176,42 @@ class SalesRepApi {
     );
   }
 
+  Future<Map<String, dynamic>> _multipart(
+    String path, {
+    required Map<String, String> fields,
+    String? fileField,
+    Uint8List? fileBytes,
+    String? fileName,
+  }) async {
+    final uri = _uri(path);
+    final req = http.MultipartRequest('POST', uri);
+    req.headers['Accept'] = 'application/json';
+    if (_token != null && _token!.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $_token';
+    }
+    req.fields.addAll(fields);
+    if (fileField != null && fileBytes != null && fileBytes.isNotEmpty) {
+      req.files.add(
+        http.MultipartFile.fromBytes(
+          fileField,
+          fileBytes,
+          filename: (fileName != null && fileName.isNotEmpty) ? fileName : 'bank-slip.jpg',
+        ),
+      );
+    }
+
+    try {
+      final streamed = await req.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      return _decodeResponse(response);
+    } on TimeoutException {
+      throw ApiException('Upload timed out. Please try again.');
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Upload failed: $e');
+    }
+  }
+
   // ==================== AUTHENTICATION ====================
 
   Future<Map<String, dynamic>> login({
@@ -217,9 +254,17 @@ class SalesRepApi {
 
   Future<Map<String, dynamic>> dashboard() => _request('GET', '/distributor/dashboard');
 
-  Future<Map<String, dynamic>> orders({String? status}) =>
+  Future<Map<String, dynamic>> orders({
+    String? status,
+    String? period,
+    String? from,
+    String? to,
+  }) =>
       _request('GET', '/distributor/orders', query: {
         if (status != null && status.isNotEmpty && status != 'all') 'status': status,
+        if (period != null && period.isNotEmpty && period != 'all') 'period': period,
+        if (from != null && from.isNotEmpty) 'from': from,
+        if (to != null && to.isNotEmpty) 'to': to,
       });
 
   Future<Map<String, dynamic>> showOrder(int orderId) =>
@@ -232,10 +277,48 @@ class SalesRepApi {
         'otp': otpOrQr.trim(),
       });
 
-  Future<Map<String, dynamic>> shopPayments({String? status}) =>
+  Future<Map<String, dynamic>> shopPayments({
+    String? status,
+    String? period,
+    String? from,
+    String? to,
+  }) =>
       _request('GET', '/distributor/shop-payments', query: {
         if (status != null && status.isNotEmpty && status != 'all') 'status': status,
+        if (period != null && period.isNotEmpty && period != 'all') 'period': period,
+        if (from != null && from.isNotEmpty) 'from': from,
+        if (to != null && to.isNotEmpty) 'to': to,
       });
+
+  Future<Map<String, dynamic>> shops() => _request('GET', '/distributor/shops');
+
+  Future<Map<String, dynamic>> recordShopPayment({
+    required int shopId,
+    int? orderId,
+    required double amount,
+    required String paymentMethod,
+    required String paymentDate,
+    String? paymentReference,
+    String? notes,
+    Uint8List? bankSlipBytes,
+    String? bankSlipName,
+  }) =>
+      _multipart(
+        '/distributor/shop-payments',
+        fields: {
+          'shop_id': shopId.toString(),
+          if (orderId != null) 'order_id': orderId.toString(),
+          'amount': amount.toStringAsFixed(2),
+          'payment_method': paymentMethod,
+          'payment_date': paymentDate,
+          if (paymentReference != null && paymentReference.trim().isNotEmpty)
+            'payment_reference': paymentReference.trim(),
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        },
+        fileField: bankSlipBytes != null && bankSlipBytes.isNotEmpty ? 'bank_slip' : null,
+        fileBytes: bankSlipBytes,
+        fileName: bankSlipName,
+      );
 
   Future<Map<String, dynamic>> approvePayment(int paymentId) =>
       _request('POST', '/distributor/shop-payments/$paymentId/approve');
